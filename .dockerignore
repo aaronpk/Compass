@@ -1,0 +1,14 @@
+.git
+.github
+.DS_Store
+screenshots
+docker-compose.yml
+.env
+compass/.env
+compass/vendor
+compass/data
+compass/storage/logs/*
+compass/storage/framework/cache/data
+compass/storage/framework/sessions/*
+compass/storage/framework/views/*
+compass/.phpunit.result.cache

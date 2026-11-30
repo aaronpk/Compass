@@ -1,0 +1,90 @@
+# Compass with MariaDB and Redis. Settings go in a .env file next to this one;
+# see .env.docker.example and the Docker section of the README.
+
+x-compass: &compass
+  build: .
+  image: compass
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DB_CONNECTION: mysql
+    DB_HOST: ${DB_HOST:-db}
+    DB_PORT: ${DB_PORT:-3306}
+    DB_DATABASE: ${DB_DATABASE:-compass}
+    DB_USERNAME: ${DB_USERNAME:-compass}
+    DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    REDIS_HOST: ${REDIS_HOST:-redis}
+    QUEUE_CONNECTION: ${QUEUE_CONNECTION:-redis}
+    CACHE_STORE: ${CACHE_STORE:-redis}
+  volumes:
+    - compass-data:/data
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_started
+
+services:
+  # Runs the migrations on every start, then exits
+  migrate:
+    <<: *compass
+    restart: "no"
+    command: php artisan migrate --force
+
+  web:
+    <<: *compass
+    ports:
+      - "${COMPASS_PORT:-8080}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Posts trips, sends pings, checks places and sends their web hooks
+  queue:
+    <<: *compass
+    command: php artisan queue:work --queue=compass --sleep=3 --tries=1 --timeout=60 --max-time=3600
+    # The image's stop signal is meant for Apache; workers finish their job on SIGTERM
+    stop_signal: SIGTERM
+    stop_grace_period: 75s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Keeps the stats tables up to date and works through backfills
+  stats:
+    <<: *compass
+    command: php artisan queue:work --queue=compass-stats,compass-backfill --sleep=3 --tries=1 --timeout=60 --max-time=3600
+    # The image's stop signal is meant for Apache; workers finish their job on SIGTERM
+    stop_signal: SIGTERM
+    stop_grace_period: 75s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_DATABASE:-compass}
+      MARIADB_USER: ${DB_USERNAME:-compass}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+
+volumes:
+  compass-data:
+  db-data:
+  redis-data:

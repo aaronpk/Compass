@@ -1,0 +1,107 @@
+# Compass with MariaDB and Redis. Settings go in a .env file next to this one;
+# see .env.docker.example and the Docker section of the README.
+
+x-compass: &compass
+  build: .
+  image: compass
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    # Fixed for this setup, so values copied from compass/.env.example can't break it
+    APP_ENV: production
+    DB_CONNECTION: mysql
+    DB_HOST: db
+    DB_PORT: 3306
+    DB_DATABASE: ${DB_DATABASE:-compass}
+    DB_USERNAME: ${DB_USERNAME:-compass}
+    DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+    REDIS_HOST: redis
+    QUEUE_CONNECTION: redis
+    CACHE_STORE: redis
+    STORAGE_DIR: /data/
+    LOG_CHANNEL: stderr
+    SESSION_LIFETIME: ${SESSION_LIFETIME:-500000}
+  volumes:
+    - compass-data:/data
+
+# What the web server and the queue workers wait for
+x-depends: &depends
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  # Runs the migrations on every start, then exits
+  migrate:
+    <<: *compass
+    restart: "no"
+    command: php artisan migrate --force
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: [*compass, *depends]
+    ports:
+      # Only reachable from this machine; see COMPASS_BIND in .env.docker.example
+      - "${COMPASS_BIND:-127.0.0.1}:${COMPASS_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Posts trips, sends pings, checks places and sends their web hooks
+  queue:
+    <<: [*compass, *depends]
+    command: php -d memory_limit=512M artisan queue:work --queue=compass --sleep=3 --tries=1 --timeout=60 --max-time=3600
+    # The image's stop signal is meant for Apache; workers finish their job on SIGTERM
+    stop_signal: SIGTERM
+    stop_grace_period: 75s
+
+  # Keeps the stats tables up to date and works through backfills
+  stats:
+    <<: [*compass, *depends]
+    command: php -d memory_limit=512M artisan queue:work --queue=compass-stats,compass-backfill --sleep=3 --tries=1 --timeout=60 --max-time=3600
+    # The image's stop signal is meant for Apache; workers finish their job on SIGTERM
+    stop_signal: SIGTERM
+    stop_grace_period: 75s
+
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_DATABASE:-compass}
+      MARIADB_USER: ${DB_USERNAME:-compass}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      # Answers LOADING instead of PONG while it reads back its data
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  compass-data:
+  db-data:
+  redis-data:

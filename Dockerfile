@@ -8,6 +8,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 
+COPY docker/php.ini "$PHP_INI_DIR/conf.d/compass.ini"
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
 RUN sed -i 's/^Listen 80$//' /etc/apache2/ports.conf
 
@@ -17,7 +18,8 @@ WORKDIR /var/www/compass
 
 # Dependencies first, so editing the code doesn't reinstall them
 COPY compass/composer.json compass/composer.lock ./
-RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --prefer-dist
+RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --prefer-dist \
+ && rm -rf /root/.composer /root/.cache
 
 COPY compass/ ./
 RUN composer dump-autoload --optimize --no-dev \
@@ -25,7 +27,8 @@ RUN composer dump-autoload --optimize --no-dev \
  && chown -R www-data:www-data storage bootstrap/cache /data
 
 ENV STORAGE_DIR=/data/ \
-    LOG_CHANNEL=stderr
+    LOG_CHANNEL=stderr \
+    LOG_LEVEL=info
 
 # The location data. Mount a volume here.
 VOLUME /data

@@ -5,8 +5,13 @@ screenshots
 docker-compose.yml
 .env
 compass/.env
+compass/.env.*
 compass/vendor
 compass/data
+compass/tests
+compass/bootstrap/cache/*.php
+compass/storage/app/*
+compass/storage/gps/*
 compass/storage/logs/*
 compass/storage/framework/cache/data
 compass/storage/framework/sessions/*

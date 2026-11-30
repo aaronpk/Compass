@@ -230,11 +230,7 @@ A viewer of a share link is sent the position, time, speed and accuracy of each 
 
 The repository has a `Dockerfile` and a `docker-compose.yml` that run Compass with MariaDB and Redis. The compose file starts the web server, both queue workers, and a step that runs the migrations each time it starts.
 
-Copy `.env.docker.example` to `.env` (next to `docker-compose.yml`, not in the `compass` directory) and fill it in. Generate the key with:
-
-```
-$ docker compose run --rm --no-deps web php artisan key:generate --show
-```
+Copy `.env.docker.example` to `.env` (next to `docker-compose.yml`, not in the `compass` directory) and fill it in. The file shows how to generate the key and the database password.
 
 Then start everything, and load the [places data](#places-data-for-stats) once:
 
@@ -243,16 +239,15 @@ $ docker compose up -d
 $ docker compose exec web php artisan geo:import
 ```
 
-Compass is now on port 8080. Put a web server or proxy that handles HTTPS in front of it, and set `BASE_URL` to the address it is served from.
+Compass is now on port 8080, reachable only from the same machine. Put a web server or proxy that handles HTTPS in front of it, and set `BASE_URL` to the address it is served from, ending with a slash. Links and redirects are built from `BASE_URL`, and session cookies are only sent over HTTPS when it starts with `https://`.
 
-* The location data is in the `compass-data` volume, mounted at `/data` in the containers. The MySQL data is in `db-data`.
-* Any other setting from `compass/.env.example` can go in the same `.env` file.
+* The location data is in the `compass-data` volume, mounted at `/data` in the containers. The MariaDB data is in `db-data` and the job queue in `redis-data`. To back up, stop the stack with `docker compose stop` and copy all three volumes.
+* Most other settings from `compass/.env.example` can go in the same `.env` file. The environment, database, Redis, queue, storage and log settings are fixed by `docker-compose.yml`.
 * Run other commands the same way, for example `docker compose exec web php artisan stats:backfill`.
-* With `ALLOW_NEW_USERS=false`, add your website address to the `users` table with `docker compose exec db mariadb -u compass -p compass`, then `INSERT INTO users (url, created_at) VALUES ('https://example.com/', NOW());`.
-* To update, pull the new code and run `docker compose up -d --build`.
+* With `ALLOW_NEW_USERS=false`, add your website address to the `users` table. Open the database with `docker compose exec db sh -c 'mariadb -u "$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"'`, then run `INSERT INTO users (url, created_at) VALUES ('https://example.com/', NOW());`.
+* To update, pull the new code and run `docker compose up -d --build`. The migrations run on their own; check [UPGRADING.md](UPGRADING.md) for anything else a release needs.
 
 Live sharing through nchan isn't part of the compose file. Shared maps refresh every few seconds instead.
-
 
 ## API
 
